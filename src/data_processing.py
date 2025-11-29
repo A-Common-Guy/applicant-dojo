@@ -203,6 +203,8 @@ def detect_anomalies(
             z_scores = (values - mean) / std
         
         sensor_data["anomaly_score"] = np.abs(z_scores)
+        # Check for edge case where all data is anomalous (e.g. threshold is too low)
+        # or none is. The logic holds: if score > threshold, it's an anomaly.
         sensor_data["is_anomaly"] = sensor_data["anomaly_score"] > threshold
 
     elif method == "iqr":
@@ -226,7 +228,15 @@ def detect_anomalies(
 
     elif method == "rolling":
         # Simple rolling mean/std deviation
-        window_size = 5  # hardcoded for simplicity, could be parameter
+        # Handle edge case of small dataset vs window size
+        window_size = 5  
+        if len(values) < window_size:
+             # If data is smaller than window, use expanding window or just global stats
+             # For robustness, let's fall back to expanding window (min_periods=1 covers this)
+            window_size = len(values)-1
+            if window_size < 1:
+                window_size = 1
+
         rolling_mean = values.rolling(window=window_size, min_periods=1).mean()
         rolling_std = values.rolling(window=window_size, min_periods=1).std().fillna(0)
         
