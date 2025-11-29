@@ -252,16 +252,7 @@ def detect_anomalies(
         result["anomaly_score"] = 0.0
         result["detection_method"] = None
 
-    # Update specific sensor rows
-    # We use loc indexer instead of update() to avoid reindexing issues with duplicate indices
-    # (though we deduplicated, sometimes subtle duplicates or index issues can persist)
-    # The index should be aligned because sensor_data is a subset of data
-    
-    # It's safer to iterate through the columns we want to update
-    for col in ["is_anomaly", "anomaly_score", "detection_method"]:
-        # We use the index from sensor_data to update the corresponding rows in result
-        result.loc[sensor_data.index, col] = sensor_data[col]
-    
+    result.update(sensor_data)
     # Ensure types are correct after update
     result["is_anomaly"] = result["is_anomaly"].astype(bool)
     
