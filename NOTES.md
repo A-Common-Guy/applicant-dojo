@@ -55,10 +55,12 @@ Implemented a robust data processing pipeline for industrial sensor data. The so
 ### Edge Cases Not Fully Handled
 1. **Mixed Timezones:** The code assumes consistent or naive datetimes. Mixing timezones in batches might lead to incorrect sorting or windowing.
 2. **Extreme Jitter:** If timestamp jitter is larger than the sampling interval, `sort_values` handles order, but rolling windows might capture points that are temporally close but logically distant if data is sparse.
+3. **Sensor insulation:** Currently the detect anomalies catch one sensor so the row or the others are marked as good by default
 
 ### Performance Considerations
 - **Memory Footprint:** `pd.concat` creates a full copy of the data. `detect_anomalies` creates a copy of the sensor subset. For datasets >10GB, this in-memory approach would need to migrate to Dask or Spark.
-- **Looping:** `detect_anomalies` updates columns via iteration. While safe, this is slower than vectorized operations for millions of rows.
+
+
 
 ---
 
