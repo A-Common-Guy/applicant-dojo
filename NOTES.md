@@ -41,7 +41,7 @@ Implemented a robust data processing pipeline for industrial sensor data. The so
 - **Edge Cases:**
   - **Constant Values:** If standard deviation is 0 (constant signal), Z-scores are forced to 0 to avoid division by zero.
   - **Small Datasets:** For the rolling method, if data points < window size (5), the window adapts to the available data length to ensure a result is produced.
-- **Update Strategy:** Used `df.loc[index, col] = ...` iteration rather than `df.update()` to ensure type safety (booleans) and prevent index alignment issues.
+- **Update Strategy:** Used `df.update()` to merge anomaly results back into the original dataset, followed by explicit type casting to ensure boolean columns (`is_anomaly`) retain their correct type.
 
 ### Metrics Summarization
 - **Architecture:** Extracted `calculate_group_metrics` as a standalone helper function. This reduces code duplication between the standard grouping and time-windowed grouping logic.
@@ -82,8 +82,7 @@ Implemented a robust data processing pipeline for industrial sensor data. The so
 
 ## ❓ Questions for the Team
 
-
-
+- **Validation Flag Scope:** The specific responsibilities of the `validate` flag in `ingest_data` felt slightly ambiguous. I interpreted it as triggering "structural" validation (types, physical limits) while leaving "analytical" validation (quality flags) for the anomaly detection stage. Is this the intended separation of concerns?
 ---
 
 ## 💡 Interesting Challenges
@@ -112,9 +111,5 @@ Implemented a robust data processing pipeline for industrial sensor data. The so
 ## 💭 Final Thoughts
 
 Any additional context you want reviewers to know.
-
-The role of the "validation flag", so the set of action it should be triggering is in my opinion slighly ambiguous
-
----
 
 **Thank you for the opportunity!** I look forward to discussing this implementation.
