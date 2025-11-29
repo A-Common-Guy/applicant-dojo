@@ -43,7 +43,7 @@ def ingest_data(
         if not required_columns.issubset(batch.columns):
             raise ValueError(f"data_batches contains missing columns. Required: {required_columns}")
     #consolidate the data_batches into a single dataframe
-    consolidated_data = pd.concat(data_batches)
+    consolidated_data = pd.concat(data_batches, ignore_index=True)
     #sort the data by timestamp
     consolidated_data = consolidated_data.sort_values(by='timestamp')
     #remove duplicates
@@ -253,7 +253,14 @@ def detect_anomalies(
         result["detection_method"] = None
 
     # Update specific sensor rows
-    result.update(sensor_data)
+    # We use loc indexer instead of update() to avoid reindexing issues with duplicate indices
+    # (though we deduplicated, sometimes subtle duplicates or index issues can persist)
+    # The index should be aligned because sensor_data is a subset of data
+    
+    # It's safer to iterate through the columns we want to update
+    for col in ["is_anomaly", "anomaly_score", "detection_method"]:
+        # We use the index from sensor_data to update the corresponding rows in result
+        result.loc[sensor_data.index, col] = sensor_data[col]
     
     # Ensure types are correct after update
     result["is_anomaly"] = result["is_anomaly"].astype(bool)
