@@ -212,7 +212,7 @@ def detect_anomalies(
         lower_bound = Q1 - threshold * IQR
         upper_bound = Q3 + threshold * IQR
         
-        # Use distance from bounds as score (normalized by IQR if possible)
+        # Use distance from bounds as score 
         # For simplicity, we can define score as distance from median normalized by IQR
         # or just binary. Let's stick to a normalized deviation metric.
         # Here, we'll use absolute deviation from median scaled by IQR/1.35 (proxy for std)
