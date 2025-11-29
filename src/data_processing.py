@@ -69,9 +69,11 @@ def validate_data(data: pd.DataFrame) -> pd.DataFrame:
     # 2. Remove rows with missing essential values
     data = data.dropna(subset=['timestamp', 'sensor', 'value'])
 
-    # 3. Filter based on quality flags
+    # 3. Handle quality flags: flag BAD data instead of dropping
     if 'quality' in data.columns:
-        data = data[data['quality'] != 'BAD']
+        # We don't drop anymore, but we ensure we don't rely on BAD data for downstream analysis
+        # This filtering will happen in specific functions (like anomaly detection)
+        pass
 
     # 4. Range Checks: Remove physically impossible values
     # Pressure cannot be negative
@@ -180,11 +182,26 @@ def detect_anomalies(
     if sensor_name not in data["sensor"].unique():
         raise ValueError(f"Sensor {sensor_name} not found in data.")
 
-    # Filter data for the specific sensor
-    sensor_data = data[data["sensor"] == sensor_name].copy()
+    # Filter data for the specific sensor and ignore BAD quality data
+    if "quality" in data.columns:
+        sensor_data = data[
+            (data["sensor"] == sensor_name) & 
+            (data["quality"] != "BAD")
+        ].copy()
+    else:
+        sensor_data = data[data["sensor"] == sensor_name].copy()
     
     if sensor_data.empty:
-        raise ValueError(f"No data found for sensor {sensor_name}")
+        # If all data was BAD quality, we might end up here. 
+        # It's safer to return data as is (no anomalies detected) or raise error?
+        # Let's return early with no anomalies marked
+        # We need to return the full dataframe structure though
+        result = data.copy()
+        if "is_anomaly" not in result.columns:
+            result["is_anomaly"] = False
+            result["anomaly_score"] = 0.0
+            result["detection_method"] = None
+        return result
 
     # Initialize columns
     sensor_data["is_anomaly"] = False
@@ -328,7 +345,73 @@ def summarize_metrics(
     - Ensure robust handling of edge cases (all nulls, single value, etc.)
     - Document your metric choices in NOTES.md
     """
-    # TODO: Implement this function
-    raise NotImplementedError(
-        "summarize_metrics() must be implemented by the candidate"
-    )
+    if data.empty:
+        raise ValueError("Data is empty")
+    
+    if group_by not in data.columns:
+        raise ValueError(f"Column {group_by} not found in data")
+
+    results = {}
+
+    if time_window:
+        # Resample logic
+        # We need to group by both the group_by column AND time
+        # Typically: data.set_index('timestamp').groupby([group_by, pd.Grouper(freq=time_window)])
+        
+        if 'timestamp' not in data.columns:
+                raise ValueError("Timestamp column required for time window grouping")
+
+        # Ensure timestamp is datetime
+        data = data.copy()
+        data['timestamp'] = pd.to_datetime(data['timestamp'])
+        
+        grouped = data.set_index('timestamp').groupby([group_by, pd.Grouper(freq=time_window)])
+       
+        
+        for (group_name, time_idx), group_df in grouped:
+            time_str = time_idx.strftime("%Y-%m-%d %H:%M:%S")
+            key = f"{group_name}_{time_str}"
+            results[key] = calculate_group_metrics(group_df)
+
+    else:
+        # Standard grouping
+        grouped = data.groupby(group_by)
+        for group_name, group_df in grouped:
+            results[str(group_name)] = calculate_group_metrics(group_df)
+
+    return results
+
+
+# Helper to calculate metrics for a given group dataframe
+def calculate_group_metrics(df_group: pd.DataFrame) -> Dict[str, float]:
+    total_count = len(df_group)
+    if total_count == 0:
+            return {}
+
+    values = pd.to_numeric(df_group['value'], errors='coerce')
+    
+    metrics = {
+        "mean": float(values.mean()) if not values.isnull().all() else 0.0,
+        "std": float(values.std()) if not values.isnull().all() else 0.0,
+        "min": float(values.min()) if not values.isnull().all() else 0.0,
+        "max": float(values.max()) if not values.isnull().all() else 0.0,
+        "count": int(total_count),
+        "null_count": int(values.isnull().sum()),
+    }
+
+    # Quality metrics
+    if "quality" in df_group.columns:
+        good_count = (df_group["quality"] == "GOOD").sum()
+        metrics["good_quality_pct"] = (good_count / total_count) * 100.0
+    else:
+        metrics["good_quality_pct"] = 0.0
+
+    # Anomaly metrics
+    if "is_anomaly" in df_group.columns:
+        anomaly_count = df_group["is_anomaly"].sum()
+        metrics["anomaly_rate"] = (anomaly_count / total_count) * 100.0
+    else:
+        metrics["anomaly_rate"] = 0.0
+        
+    return metrics
+

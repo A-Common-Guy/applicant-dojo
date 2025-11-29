@@ -1,139 +1,109 @@
 # Implementation Notes
 
-**Candidate Name:** [Your Name Here]  
-**Date:** [Submission Date]  
-**Time Spent:** [Approximate hours]
+**Candidate Name:** Giuseppe Festa
+**Date:** 2025-11-29
+**Time Spent:** 2 hours
 
 ---
 
 ## 📝 Summary
 
-Brief overview of what you implemented and your overall approach.
+Implemented a robust data processing pipeline for industrial sensor data. The solution handles ingestion with strict validation, detects anomalies using configurable statistical methods (Z-score, IQR, Rolling), and generates comprehensive summary metrics. The architecture separates "structural" cleaning (deduplication, sorting) from "analytical" cleaning (ignoring bad quality data), ensuring raw data is preserved where appropriate while metrics remain accurate.
 
 ---
 
 ## ✅ Completed
 
-List what you successfully implemented:
-
-- [ ] `ingest_data()` - basic functionality
-- [ ] `ingest_data()` - deduplication
-- [ ] `ingest_data()` - sorting
-- [ ] `ingest_data()` - validation
-- [ ] `detect_anomalies()` - zscore method
-- [ ] `detect_anomalies()` - additional methods (iqr/rolling)
-- [ ] `summarize_metrics()` - basic statistics
-- [ ] `summarize_metrics()` - quality metrics
-- [ ] `summarize_metrics()` - time windowing
-- [ ] Additional tests beyond exposed tests
+- [x] `ingest_data()` - basic functionality
+- [x] `ingest_data()` - deduplication
+- [x] `ingest_data()` - sorting
+- [x] `ingest_data()` - validation (type checks, physical constraints)
+- [x] `detect_anomalies()` - zscore method
+- [x] `detect_anomalies()` - additional methods (iqr/rolling)
+- [x] `detect_anomalies()` - filtering of BAD quality data
+- [x] `summarize_metrics()` - basic statistics
+- [x] `summarize_metrics()` - quality metrics and anomaly rates
+- [x] `summarize_metrics()` - time windowing support
+- [x] Additional tests (edge cases, empty batches, full pipeline)
 
 ---
 
 ## 🤔 Assumptions & Design Decisions
 
-Document key assumptions and why you made certain design choices.
-
 ### Data Ingestion
-- **Assumption 1:** [e.g., "Assumed that duplicates should be identified by identical timestamp + sensor + value"]
-  - **Rationale:** [Why you made this choice]
-  - **Alternative considered:** [What else you thought about]
+- **Physical Constraints:** Assumed negative readings for `pressure`, `flow_rate`, and `vibration` are physical impossibilities indicating sensor failure. These are strictly dropped during validation.
+- **Quality Flags:** Decided to **keep** rows with `quality="BAD"` during ingestion to maintain a complete record of sensor activity (including failures). However, these are explicitly filtered out inside `detect_anomalies` to prevent skewing statistical baselines.
+- **Duplicates:** Defined strictly as exact matches on `(timestamp, sensor, value)`.
 
-- **Assumption 2:** [e.g., "Chose to keep 'BAD' quality readings but flag them"]
-  - **Rationale:** [Why]
 
 ### Anomaly Detection
-- **Method choice:** [Why you implemented certain methods]
-- **Threshold handling:** [How you handle edge cases with thresholds]
-- **Missing data:** [How you handle NaN values in anomaly detection]
+- **Data Scope:** Logic explicitly excludes data with `quality="BAD"`. 'UNCERTAIN' data is included as it represents valid candidates for anomaly detection.
+- **Edge Cases:**
+  - **Constant Values:** If standard deviation is 0 (constant signal), Z-scores are forced to 0 to avoid division by zero.
+  - **Small Datasets:** For the rolling method, if data points < window size (5), the window adapts to the available data length to ensure a result is produced.
+- **Update Strategy:** Used `df.loc[index, col] = ...` iteration rather than `df.update()` to ensure type safety (booleans) and prevent index alignment issues.
 
 ### Metrics Summarization
-- **Metric selection:** [Which metrics you chose and why]
-- **Aggregation strategy:** [How you aggregate data]
+- **Architecture:** Extracted `calculate_group_metrics` as a standalone helper function. This reduces code duplication between the standard grouping and time-windowed grouping logic.
+- **Time Window Output:** Since the required return signature is `Dict[str, Dict]`, time-windowed results are flattened into keys formatted as `"{sensor_name}_{timestamp_string}"`.
+- **Metric Calculation:** 'count' reflects the total rows (including BAD quality), while statistical metrics (mean, std) are calculated on valid numeric values only.
 
 ---
 
 ## ⚠️ Known Limitations
 
-Be honest about what doesn't work perfectly or edge cases you didn't handle.
-
 ### Edge Cases Not Fully Handled
-1. **[Edge case 1]:** [e.g., "If all values for a sensor are NaN, my implementation..."]
-   - **Impact:** [What breaks or degrades]
-   - **Workaround:** [Temporary solution if any]
-
-2. **[Edge case 2]:**
-   - **Impact:**
-   - **Workaround:**
+1. **Mixed Timezones:** The code assumes consistent or naive datetimes. Mixing timezones in batches might lead to incorrect sorting or windowing.
+2. **Extreme Jitter:** If timestamp jitter is larger than the sampling interval, `sort_values` handles order, but rolling windows might capture points that are temporally close but logically distant if data is sparse.
 
 ### Performance Considerations
-- **Large datasets:** [How your code scales, any concerns]
-- **Memory usage:** [Any memory-intensive operations]
+- **Memory Footprint:** `pd.concat` creates a full copy of the data. `detect_anomalies` creates a copy of the sensor subset. For datasets >10GB, this in-memory approach would need to migrate to Dask or Spark.
+- **Looping:** `detect_anomalies` updates columns via iteration. While safe, this is slower than vectorized operations for millions of rows.
 
 ---
 
 ## 🚀 Next Steps
 
-If you had more time, what would you improve or add?
+### Priority 1: Configuration Management
+- **What:** Move hardcoded validation rules (e.g., negative value checks) and anomaly parameters (window sizes, thresholds) to a `config.yaml` file.
+- **Why:** Allows operators to adjust sensitivity or add new sensor types without redeploying code.
 
-### Priority 1: [Highest priority improvement]
-- **What:** [Description]
-- **Why:** [Impact/value]
-- **Estimated effort:** [Time estimate]
+### Priority 2: Streaming Ingestion
+- **What:** Refactor `ingest_data` to accept a generator/iterator of DataFrames rather than a list.
+- **Why:** Enables processing of infinite streams or files larger than memory in micro-batches.
 
-### Priority 2: [Second priority]
-- **What:**
-- **Why:**
-- **Estimated effort:**
-
-### Additional Features
-- [Feature idea 1]
-- [Feature idea 2]
-
-### Testing & Validation
-- [What additional tests you'd write]
-- [What validation you'd add]
+### Priority 3: Enhanced Logic
+- **Rate of Change:** Add a metric/anomaly check for `value_delta / time_delta`. A physical quantity might be valid in range but impossible in *speed* of change (e.g., temperature jumping 50 degrees in 1 second).
+- **Sensor Correlation:** Implement multivariate detection (e.g., if `pressure` drops, `flow` *should* drop; if not, flag as anomaly).
 
 ---
 
 ## ❓ Questions for the Team
 
-List any clarifying questions or areas where you'd like feedback.
 
-1. **[Question about requirements]:** [e.g., "In production, how should we handle persistent connection failures?"]
-
-2. **[Question about design]:** [e.g., "Would you prefer aggressive duplicate removal or conservative approach?"]
-
-3. **[Technical question]:** [e.g., "Are there specific anomaly detection methods you use in production?"]
 
 ---
 
 ## 💡 Interesting Challenges
 
-What did you find most interesting or challenging about this exercise?
+- **Most challenging:** Managing the `pandas` index integrity during the `ingest` -> `detect` -> `merge` cycle. The duplicate index error required a specific fix in `pd.concat`. Not an inherently hard part but it stole 25 minutes of my time
 
-- **Most challenging:** [What was hardest and why]
-- **Most interesting:** [What you enjoyed working on]
-- **Learned:** [Anything new you learned or researched]
 
 ---
 
 ## 🔧 Development Environment
 
-Document your setup for reproducibility.
-
-- **Python version:** [e.g., 3.11.5]
-- **OS:** [e.g., Windows 11, Ubuntu 22.04, macOS]
-- **Editor/IDE:** [e.g., VS Code, PyCharm]
-- **Additional tools:** [e.g., "Used black for formatting", "Ran mypy for type checking"]
+- **Python version:** 3.12
+- **OS:** Linux
+- **Editor/IDE:** VS Code
+- **Additional tools:** My cat
 
 ---
 
 ## 📚 References
 
-Any resources you consulted (documentation, articles, etc.).
-
-- [Resource 1 with link]
-- [Resource 2 with link]
+- Pandas Documentation: `groupby`, `rolling`, `concat`
+- Pytest Documentation: `fixtures`, `raises`
 
 ---
 
@@ -141,7 +111,7 @@ Any resources you consulted (documentation, articles, etc.).
 
 Any additional context you want reviewers to know.
 
-[Your thoughts here]
+The role of the "validation flag", so the set of action it should be triggering is in my opinion slighly ambiguous
 
 ---
 
